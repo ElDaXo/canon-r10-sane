@@ -1,0 +1,9 @@
+/build/
+__pycache__/
+*.py[cod]
+*.pcap
+*.pcapng
+*.ppm
+*.pnm
+*.png
+*.pdf

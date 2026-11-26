@@ -1,0 +1,13 @@
+# Match the R10 command disk by its SCSI LUN and USB identity.
+SUBSYSTEM!="block", GOTO="canon_r10_end"
+SUBSYSTEMS=="scsi", KERNELS=="[0-9]*:[0-9]*:[0-9]*:0", GOTO="canon_r10_usb"
+GOTO="canon_r10_end"
+
+LABEL="canon_r10_usb"
+SUBSYSTEMS=="usb", ATTRS{idVendor}=="1083", ATTRS{idProduct}=="167f", GOTO="canon_r10_block"
+GOTO="canon_r10_end"
+
+LABEL="canon_r10_block"
+ENV{DEVTYPE}=="disk", ATTR{size}=="16384", TAG+="uaccess", ENV{UDISKS_AUTO}="0", ENV{UDISKS_IGNORE}="1"
+ENV{DEVTYPE}=="partition", ATTR{partition}=="1", ATTR{start}=="63", ATTR{size}=="12225", ENV{UDISKS_AUTO}="0", ENV{UDISKS_IGNORE}="1"
+LABEL="canon_r10_end"

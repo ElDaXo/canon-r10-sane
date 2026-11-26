@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Bridge one validated R10 frame to the SANE backend over stdout."""
+import argparse
+import contextlib
+import errno
+import signal
+import sys
+import time
+from pathlib import Path
+
+from PIL import Image
+from r10scan import NoPaperError, run_device
+from r10probe import ProbeError, timed_out
+
+
+def letter_page(page, dpi, mirror=True):
+    """Normalize the 300 × 150 dpi transport to US Letter at the requested DPI."""
+    if mirror:
+        page = page.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    width, height = 2550, 1650
+    crop_width, crop_height = min(page.width, width), min(page.height, height)
+    left = (page.width - crop_width) // 2
+    top = (page.height - crop_height) // 2
+    page = page.crop((left, top, left + crop_width, top + crop_height))
+    canvas = Image.new("RGB", (width, height), "white")
+    canvas.paste(page, ((width - crop_width) // 2, 0))
+    return canvas.resize((dpi * 17 // 2, dpi * 11), Image.Resampling.BILINEAR)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("device", type=Path)
+    parser.add_argument("--dpi", type=int, choices=(150, 300), default=150)
+    parser.add_argument("--confirm-sheet", action="store_true")
+    parser.add_argument("--next-sheet", action="store_true")
+    parser.add_argument("--duplex", action="store_true")
+    args = parser.parse_args()
+    destination = sys.stdout.buffer
+    signal.signal(signal.SIGALRM, timed_out)
+    deadline = time.monotonic() + 30
+    signal.setitimer(signal.ITIMER_REAL, 30)
+
+    def send(page, _residual):
+        images = page if args.duplex else (page,)
+        for side, image in enumerate(images):
+            image = letter_page(image, args.dpi, mirror=side == 0)
+            destination.write(f"P6\n{image.width} {image.height}\n255\n".encode("ascii"))
+            destination.write(image.tobytes())
+        destination.flush()
+
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            run_device(args.device, "scan", deadline, send,
+                       allow_unconfirmed=args.confirm_sheet, next_sheet=args.next_sheet, duplex=args.duplex)
+    except NoPaperError as error:
+        print(f"r10-sane: {error}", file=sys.stderr)
+        return 2
+    except OSError as error:
+        print(f"r10-sane: {error}", file=sys.stderr)
+        return {errno.EBUSY: 3, errno.EACCES: 4, errno.EPERM: 4}.get(error.errno, 1)
+    except (ValueError, ProbeError) as error:
+        print(f"r10-sane: {error}", file=sys.stderr)
+        return 1
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

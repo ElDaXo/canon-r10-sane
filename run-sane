@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+if [ "${1:-}" = "--confirm-sheet" ]; then
+    export R10_SANE_CONFIRM_SHEET=1
+    shift
+else
+    export R10_SANE_CONFIRM_SHEET=0
+fi
+if [ "$#" -lt 2 ]; then
+  printf '%s\n' "Uso: $0 [--confirm-sheet] /dev/disco programa [argumentos...]" >&2
+  exit 2
+fi
+base=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+if [ ! -r "$base/build/libsane-r10.so.1" ]; then
+  printf '%s\n' "Ejecuta primero $base/build.sh" >&2
+  exit 2
+fi
+export R10_SANE_DEVICE="$1"
+export R10_SANE_WORKER="$base/r10-sane-worker"
+export SANE_CONFIG_DIR="$base/build/config"
+export LD_LIBRARY_PATH="$base/build${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+shift
+exec "$@"
